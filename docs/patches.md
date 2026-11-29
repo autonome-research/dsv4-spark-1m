@@ -122,8 +122,8 @@ a silently dropped draft tensor lowers acceptance without any error (a community
 `KeyError` appears. Then record the warning's count; acceptance below 40 % stops the
 experiment.
 
-**Status.** Built and compiled (2026-10-28). Not yet used: no DSpark start has run on this
-stack.
+**Status.** Built and compiled (2026-10-28). Not needed so far: every DSpark start since
+2026-10-30 loaded the drafter without the error ("DSpark draft model loaded: 97 params").
 
 ---
 

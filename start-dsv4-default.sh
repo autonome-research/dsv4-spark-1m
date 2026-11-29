@@ -46,6 +46,22 @@ export DSV4_IMAGE=local/vllm-openai:46638857-fi0618
 export DSV4_GPU_MEMORY_UTILIZATION=0.72
 
 fail() { echo "DSV4 T2: $*" >&2; exit 1; }
+# Named presets (optimisation log 2026-11-02). Unset by default: nothing changes. A preset
+# only fills in variables that are not set; an explicit variable on the command line wins
+# and is shown in the summary lines below. Presets are never changed in place: a different
+# setting set gets a new name (dspark-2, ...).
+#   dspark-1: best DSpark configuration measured 2026-11-01/02 (short prompts only; 64K-1M
+#             not yet run with it): graph sizes 1-6 (decode step -7 %), 8,192-token chunks
+#             with async off (TTFT -6 % at 16-32K), KV 7.25 GiB (1M fits: needs 6.954 GiB).
+case "${DSV4_PRESET:-}" in
+  "") ;;
+  dspark-1)
+    : "${DSV4_SPEC:=on}" "${DSV4_PATCH:=m1}" "${DSV4_ASYNC:=0}" "${DSV4_PREFIX_CACHE:=0}"
+    : "${DSV4_MAX_BATCH:=8192}" "${DSV4_KV_CACHE_BYTES:=7784628224}" "${DSV4_CG_SIZES:=1,2,3,4,5,6}"
+    export DSV4_SPEC DSV4_PATCH DSV4_ASYNC DSV4_PREFIX_CACHE DSV4_MAX_BATCH DSV4_KV_CACHE_BYTES DSV4_CG_SIZES
+    echo "DSV4 T2: preset dspark-1: spec=$DSV4_SPEC patch=$DSV4_PATCH async=$DSV4_ASYNC prefix_cache=$DSV4_PREFIX_CACHE max_batch=$DSV4_MAX_BATCH kv_bytes=$DSV4_KV_CACHE_BYTES cg_sizes=$DSV4_CG_SIZES" ;;
+  *) fail "DSV4_PRESET must be unset or dspark-1 (got: $DSV4_PRESET)" ;;
+esac
 # Diagnostics mode (NCCL INFO logs, torch NCCL desync/timing/dump-on-timeout). On by default;
 # DSV4_DIAG=0 turns it off. Overhead not measurable at 4K (optimisation log R01.3).
 DIAG_MODE="${DSV4_DIAG:-1}"

@@ -4,20 +4,22 @@ DSpark is the speculative decoder that ships inside the DeepSeek-V4-Flash-0731 c
 (`mtp.0–2`, block of 5 draft tokens). This page is the procedure for testing it on this
 cluster safely, and the record of what has been checked. Background, sources and the speed
 estimate: `reports/research_notes/DSpark upstream survey/` (`notes.md`, `update-2026-10-28.md`).
-Every result goes into `reports/DSV4 optimisation log.md`.
+Every result is in [the optimisation log](../reports/DSV4%20optimisation%20log.md).
 
-**Status (2026-11-01):** Stage 0 done. Stage 1 ran arms A and B (2026-10-30/31); results
-are in [Stage 1 results](#stage-1-results-2026-1030-to-1031). Arm A is the leading
-configuration. Arm C (prefix caching) was not run. Long-context work is **paused**: the
-leader lost power twice under sustained long prefills (I05 with DSpark, I06 without), and
-waits for Velvet's power and firmware check. DSpark is **off** in the default start and
-stays off until Stage 2. Since 2026-11-01 the leading configuration is arm A plus
-`DSV4_CG_SIZES=1,2,3,4,5,6` ([CUDA graphs for DSpark](#cuda-graphs-for-dspark-2026-1101)).
+**Status (2026-11-29):** DSpark works at 1M. The best configuration is the start preset
+`DSV4_PRESET=dspark-1` (DSpark k = 5, CUDA graph sizes 1-6, 8,192-token chunks, async and
+prefix caching off, KV cache 7.25 GiB); see [configuration.md](configuration.md). Measured
+with it (2026-11-02, one run each): TTFT 29.3 s at 64K, 136.8 s at 256K, 815.1 s at 1M;
+decode 31.51 tok/s at 1M. On natural prompts decode is 28.6-48.0 tok/s against 27.0-27.3
+with DSpark off, with the same task accuracy (41/52). DSpark stays **off** in the default
+start. Not adopted: async scheduling (-1.5 % step), 16,384-token chunks (-1.5 to -4 % TTFT
+for 4-5 GiB less headroom) and prefix caching (no cache hits at 256K, cause unknown).
+Long-context tests are paused because the leader lost power three times under long
+prefills (I05-I07); its firmware has since been updated but not load-tested.
 
-**Memory:** a DSpark start costs about 5.7 GB per node. With the default 8,192-token
-chunks, 1M does not fit within the memory rules, so the DSpark arms use 4,096-token chunks
-(`DSV4_MAX_BATCH=4096`). Record memory after every step (`shape-warmup.py` writes
-`memory.json`; the ladder logs memory after every rung).
+**Memory:** a DSpark start costs about 5.7 GB per node. With async off and 8,192-token
+chunks a 1M request needs 6.954 GiB of KV cache ([configuration.md](configuration.md#kv-cache-size-for-a-1m-token-request)).
+The sections below are the experiment record in date order.
 
 ## Contents
 
@@ -26,7 +28,7 @@ chunks, 1M does not fit within the memory rules, so the DSpark arms use 4,096-to
 - [Switches](#switches)
 - [Stage 0: offline checks](#stage-0-offline-checks)
 - [Stage 1: serving test](#stage-1-serving-test)
-- [CUDA graphs for DSpark (2026-11-01)](#cuda-graphs-for-dspark-2026-1101)
+- [CUDA graphs for DSpark (2026-11-01)](#cuda-graphs-for-dspark-2026-11-01)
 - [Stop rules](#stop-rules)
 - [Rollback](#rollback)
 - [Stage 2: adoption](#stage-2-adoption)
@@ -78,10 +80,11 @@ configuration.
 |---|---|---|---|
 | `DSV4_SPEC` | `off` | `on` | DSpark k=5, probabilistic draft sampling, adaptive verification off, CUDA-graph capture size 6. Requires `DSV4_DIAG=1` |
 | `DSV4_PATCH` | `1` | `m1` | GEMV patch variant. `m1` chunks only at M = 1; `1` also chunks at M = 2–8, which is slower ([patches.md](patches.md#chunked-compressor-gemv)) |
-| `DSV4_ASYNC` | `0` with DSpark | `0`, then `1` | `--async-scheduling`. Works with DSpark (arm B) but brings no gain on natural text, and it doubles the per-request KV reserve ([Stage 1 results](#stage-1-results-2026-1030-to-1031)) |
+| `DSV4_ASYNC` | `0` with DSpark | `0`, then `1` | `--async-scheduling`. Works with DSpark (arm B) but brings no gain on natural text, and it doubles the per-request KV reserve ([Stage 1 results](#stage-1-results-2026-10-30-to-10-31)) |
 | `DSV4_MAX_BATCH` | `8192` | `4096` | Prefill chunk size. 4,096 is needed for DSpark at 1M; it costs 6–11 % TTFT |
 | `DSV4_KV_CACHE_BYTES` | `11274289152` with 8,192 chunks, `9663676416` with 4,096 | `6979321856` (arm A) | KV pool per node. Arm A at 6.5 GiB holds 1,261,879 tokens (1.20× of 1M); arm B needs at least 7.25 GiB |
-| `DSV4_CG_SIZES` | unset (vLLM's list, truncated to [1, 2, 4]) | `1,2,3,4,5,6` | `--cudagraph-capture-sizes`. Without it the 6-token verify and the draft run eager; with it the step is about 7 % shorter and steady. The largest size must equal the capture size. Costs +0.9 GiB graph memory per node ([CUDA graphs](#cuda-graphs-for-dspark-2026-1101)) |
+| `DSV4_PRESET` | unset | `dspark-1` | Sets the best measured DSpark configuration in one variable: the arm A settings plus `DSV4_MAX_BATCH=8192`, `DSV4_KV_CACHE_BYTES=7784628224`, `DSV4_CG_SIZES=1,2,3,4,5,6`. Explicit variables override it. Short prompts measured; 64K–1M not yet run with it |
+| `DSV4_CG_SIZES` | unset (vLLM's list, truncated to [1, 2, 4]) | `1,2,3,4,5,6` | `--cudagraph-capture-sizes`. Without it the 6-token verify and the draft run eager; with it the step is about 7 % shorter and steady. The largest size must equal the capture size. Costs +0.9 GiB graph memory per node ([CUDA graphs](#cuda-graphs-for-dspark-2026-11-01)) |
 | `DSV4_PREFIX_CACHE` | `1` | `0`, then `1` | Prefix caching. DSpark plus prefix caching had draft-window bugs upstream, so test it last |
 | `DSV4_DSPARK_LOADFIX` | `0` | `1` only if needed | Mounts `patches/dsv4-dspark.py`: the upstream #53984 guard for the #51916 `KeyError`, plus a warning that counts skipped draft expert params |
 

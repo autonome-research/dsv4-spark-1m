@@ -253,7 +253,7 @@ hung-task, mt7925, NVRM or Xid line.
 ## Changing the configuration
 
 1. Change one setting at a time, through its environment variable where one exists
-   (see the README's configuration table).
+   (see [configuration.md](configuration.md)).
 2. Record the run ID, the setting and the measurement in the optimisation log,
    tagged **[measured]**, **[inferred]** or **[hypothesis]**.
 3. Commit:
